@@ -8,7 +8,7 @@ echo "🧹 Cleaning previous builds..."
 rm -rf ClipboardManager ClipboardManager.app ClipboardManager.dmg dist .module-cache
 
 echo "🚀 Compiling Swift executable..."
-swiftc -sdk $(xcrun --show-sdk-path) -target arm64-apple-macosx11.0 -module-cache-path .module-cache main.swift -o ClipboardManager
+swiftc -sdk $(xcrun --show-sdk-path) -target arm64-apple-macosx11.0 -module-cache-path .module-cache main.swift PhoneSync.swift -o ClipboardManager
 
 echo "📦 Packaging App Bundle..."
 mkdir -p ClipboardManager.app/Contents/MacOS

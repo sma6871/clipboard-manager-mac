@@ -11,3 +11,11 @@ ClipboardManager.app
 build/
 DerivedData/
 .module-cache/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+ClipSync.apk
+.modulecache/

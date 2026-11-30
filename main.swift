@@ -1,5 +1,6 @@
 import Cocoa
 import Carbon
+import UserNotifications
 
 enum ShortcutPreset: String, CaseIterable {
     case optionSpace = "Option + Space"
@@ -35,7 +36,7 @@ enum ShortcutPreset: String, CaseIterable {
     }
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     var statusItem: NSStatusItem?
     var clipboardHistory: [String] = []
     let maxHistoryItems = 20
@@ -47,7 +48,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     
     var previouslyActiveApp: NSRunningApplication?
     var pinnedItems: [String] = []
-    
+    let phoneSync = PhoneSyncServer()
     
     var launchAtLoginEnabled: Bool {
         get {
@@ -87,9 +88,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Setup status bar item
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem?.button {
-            // Native paperclip icon
-            if let image = NSImage(systemSymbolName: "paperclip", accessibilityDescription: "Clipboard Manager") {
-                button.image = image
+            // Use system symbol on macOS 11+; fallback to title otherwise
+            if #available(macOS 11.0, *) {
+                if let image = NSImage(systemSymbolName: "paperclip", accessibilityDescription: "Clipboard Manager") {
+                    button.image = image
+                } else {
+                    button.title = "📋"
+                }
             } else {
                 button.title = "📋"
             }
@@ -99,6 +104,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loadHistory()
         loadPinnedItems()
         loadShortcutPreference()
+        
+        // Phone sync server (off by default)
+        phoneSync.provideData = { [weak self] in
+            (pinned: self?.pinnedItems ?? [], history: self?.clipboardHistory ?? [])
+        }
+        phoneSync.onPush = { [weak self] text in
+            self?.receiveFromPhone(text)
+        }
+        setupNotifications()
+        phoneSync.onStateChange = { [weak self] in self?.setupMenu() }
         
         // Initialize menu
         setupMenu()
@@ -232,6 +247,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 
                 let menuItem = NSMenuItem(title: displayTitle, action: #selector(copyItem(_:)), keyEquivalent: keyEq)
+                menuItem.keyEquivalentModifierMask = []
                 menuItem.representedObject = item
                 menuItem.target = self
                 menuItem.toolTip = item // Hover to see full multiline content
@@ -263,6 +279,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launchItem.state = launchAtLoginEnabled ? .on : .off
         menu.addItem(launchItem)
         
+        // Phone Sync
+        let syncItem = NSMenuItem(title: "Phone Sync (same Wi‑Fi)", action: #selector(togglePhoneSync), keyEquivalent: "")
+        syncItem.target = self
+        syncItem.state = phoneSync.isRunning ? .on : .off
+        menu.addItem(syncItem)
+        if phoneSync.isRunning {
+            let qrItem = NSMenuItem(title: "   Show QR / PIN…", action: #selector(showPhoneSyncInfo), keyEquivalent: "")
+            qrItem.target = self
+            menu.addItem(qrItem)
+        }
+        
         
         menu.addItem(NSMenuItem.separator())
         
@@ -275,6 +302,94 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quitItem)
         
         statusItem?.menu = menu
+    }
+    
+    // MARK: Phone → Mac notifications
+    
+    func setupNotifications() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let copy = UNNotificationAction(identifier: "COPY", title: "Copy", options: [])
+        let category = UNNotificationCategory(identifier: "PHONE_TEXT", actions: [copy],
+                                              intentIdentifiers: [], options: [])
+        center.setNotificationCategories([category])
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+    
+    func receiveFromPhone(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        
+        // Add to history (unless pinned) without touching the system clipboard
+        if !pinnedItems.contains(trimmed) {
+            if let index = clipboardHistory.firstIndex(of: trimmed) {
+                clipboardHistory.remove(at: index)
+            }
+            clipboardHistory.insert(trimmed, at: 0)
+            if clipboardHistory.count > maxHistoryItems { clipboardHistory.removeLast() }
+            saveHistory()
+            setupMenu()
+        }
+        
+        let content = UNMutableNotificationContent()
+        content.title = "Text from phone"
+        content.body = trimmed.count > 200 ? String(trimmed.prefix(200)) + "…" : trimmed
+        content.sound = .default
+        content.categoryIdentifier = "PHONE_TEXT"
+        content.userInfo = ["text": trimmed]
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+    
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+    
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        // "Copy" button or clicking the notification itself
+        if response.actionIdentifier == "COPY" || response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+           let text = response.notification.request.content.userInfo["text"] as? String {
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            lastChangeCount = pasteboard.changeCount
+        }
+        completionHandler()
+    }
+    
+    @objc func togglePhoneSync() {
+        if phoneSync.isRunning {
+            phoneSync.stop()
+        } else {
+            phoneSync.start()
+            // Give the listener a moment to become ready, then show connection info
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                if self?.phoneSync.isRunning == true { self?.showPhoneSyncInfo() }
+            }
+        }
+        setupMenu()
+    }
+    
+    @objc func showPhoneSyncInfo() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Phone Sync"
+        if let url = phoneSync.url {
+            alert.informativeText = "Scan the QR code with the Clip Sync app (or your phone camera) on the same Wi‑Fi.\n\n\(url)\nPIN: \(phoneSync.pin)\n\nSync stops when you turn it off or quit the app."
+            if let img = PhoneSyncServer.qrImage(for: "\(url)/?pin=\(phoneSync.pin)") {
+                let view = NSImageView(frame: NSRect(x: 0, y: 0, width: 220, height: 220))
+                view.image = img
+                alert.accessoryView = view
+            }
+        } else {
+            alert.informativeText = "Could not determine a Wi‑Fi address. Make sure you're connected to a network."
+        }
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
     
     @objc func toggleLaunchAtLogin(_ sender: NSMenuItem) {
