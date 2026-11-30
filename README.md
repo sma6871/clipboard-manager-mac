@@ -41,9 +41,20 @@
 | Android (optional) | Android 7.0+ (API 24); Google Play services for the QR scanner |
 | Network (Phone Sync) | Mac and phone on the same Wi-Fi |
 
+## Download
+
+Prebuilt files are on the [Releases page](https://github.com/sma6871/clipboard-manager-mac/releases):
+
+| Platform | File |
+|---|---|
+| macOS (Apple Silicon) | `ClipboardManager-<version>-macos-arm64.dmg` |
+| Android | `ClipSync-<version>-android.apk` (debug-signed; allow installs from unknown sources) |
+
+Releases are built automatically by GitHub Actions when a tag like `v1.0.0` is pushed.
+
 ## Installation
 
-### Mac
+### Mac (from source)
 
 ```bash
 git clone git@github.com:sma6871/clipboard-manager-mac.git

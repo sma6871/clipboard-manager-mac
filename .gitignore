@@ -19,3 +19,7 @@ android/app/build/
 android/local.properties
 ClipSync.apk
 .modulecache/
+
+# Local build binary
+/ClipboardManager
+AppIcon.icns
