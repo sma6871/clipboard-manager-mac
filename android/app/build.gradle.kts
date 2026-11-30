@@ -19,9 +19,26 @@ android {
         compose = true
     }
 
+    // Release signing: values come from environment variables (set by CI, or locally).
+    // If they are missing, the release build is simply left unsigned.
+    val keystorePath = System.getenv("CLIPSYNC_KEYSTORE")
+    if (keystorePath != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("CLIPSYNC_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CLIPSYNC_KEY_ALIAS") ?: "clipsync"
+                keyPassword = System.getenv("CLIPSYNC_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (keystorePath != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 }

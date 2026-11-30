@@ -48,7 +48,7 @@ Prebuilt files are on the [Releases page](https://github.com/sma6871/clipboard-m
 | Platform | File |
 |---|---|
 | macOS (Apple Silicon) | `ClipboardManager-<version>-macos-arm64.dmg` |
-| Android | `ClipSync-<version>-android.apk` (debug-signed; allow installs from unknown sources) |
+| Android | `ClipSync-<version>-android.apk` (signed; allow installs from unknown sources) |
 
 Releases are built automatically by GitHub Actions when a tag like `v1.0.0` is pushed.
 
